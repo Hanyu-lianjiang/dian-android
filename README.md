@@ -28,7 +28,37 @@
 
 关于页从服务端 GET /api/client-config 读取 qqGroup，点击已配置卡片复制群号，空值显示暂未设置。管理后台的客户端设置维护该字段；本客户端仓库不包含服务端实现。内部版本代码保持递增，以便沿用签名覆盖旧安装。
 
-## 正式签名构建
+## 从 GitHub 发布 Android 更新
+
+在 [Android release](https://github.com/Hanyu-lianjiang/dian-android/actions/workflows/android-release.yml) 点 **Run workflow**，选择 `main` 和运行模式。工作流只接受手动触发。推送提交或打开 PR 都不会发布。
+
+| 模式 | 执行内容 |
+| --- | --- |
+| `check`（默认） | 单元测试、Lint、设备测试代码编译、无签名 Release 构建和包信息核对。无需密钥。 |
+| `sign` | 通过检查后在独立机器签名，生成可在该次运行的 Artifacts 下载的 `signed-…` 文件，保留 7 天。 |
+| `publish` | 完成检查与签名后，先上传到发布草稿。核对三个文件的校验值，通过后公开为最新正式版。 |
+
+### 首次配置
+
+在 [Settings → Environments](https://github.com/Hanyu-lianjiang/dian-android/settings/environments) 新建 `android-release`，将 Deployment branches and tags 限制为分支 `main`，按需要启用审批。将以下四项保存为该环境的 **Secrets**。保持原签名文件的离线备份，切勿在提交、Issue、日志或聊天里粘贴密钥或密码。
+
+| Secret | 取值 |
+| --- | --- |
+| `DORM_RELEASE_KEYSTORE_BASE64` | 原版签名文件的完整 Base64 单行文本 |
+| `DORM_RELEASE_KEY_ALIAS` | 正式密钥别名 |
+| `DORM_RELEASE_STORE_PASSWORD` | 密钥库密码 |
+| `DORM_RELEASE_KEY_PASSWORD` | 密钥密码。两种密码相同时也要填这一项。 |
+
+原签名电脑已配置下节的本地环境变量时，可用登录了仓库管理员账号的 GitHub CLI 和 PowerShell 运行 `./scripts/configure-signing.ps1` 一次。脚本核对构建 18 的公开证书，向上述环境写入或替换四项 Secrets，无需手动转换 Base64。它不会上传 APK 或发版。建议先运行 `sign`，检查安装包能否覆盖旧版本。
+
+### 以后发布
+
+1. 在 `app/build.gradle` 递增 `versionCode`，需要时调整 `versionName`。在 `release-assets/v版本名.版本码/release-notes.md` 编写版本说明。没有说明且需要新建草稿时使用 GitHub 自动生成的说明。
+2. 将通过评审的代码合入 `main`，手动选择 `publish`。签名只在独立步骤中读取 Secrets。Gradle 不接触密钥，只有最后的发布任务能写入 Releases。
+3. 工作流核对证书、包名、版本、签名前后的文件内容和下载校验值，发布 `dian-版本名.apk`、`SHA256SUMS.txt`、`update.json`。发布前会复查 `main` 提交、最新版本码和标签，拒绝覆盖已发布的版本。
+4. 中断后用同一提交重新运行可续传内容完全相同的草稿。若提示校验值冲突，检查未发布草稿里的附件来源后再处理。已上线版本的修复应递增版本码。
+
+## 本地正式签名构建
 
 需要 JDK 21、Android SDK 35 与可用的 build-tools。Gradle Wrapper 和 `app/gradle.lockfile` 固定构建依赖。设置本机环境变量，密码只通过当前进程环境提供：
 
@@ -54,7 +84,7 @@ Windows 在本目录执行：
 ./gradlew.bat :app:assembleRelease :app:testReleaseUnitTest :app:lintRelease
 ```
 
-首次需联网下载依赖；常规构建不使用 `--write-locks`。有意升级依赖后才更新锁文件，并复核差异。不要将签名文件、密码或 `local.properties` 提交到仓库。此版本使用新正式签名，后续覆盖安装需沿用同一签名。
+首次需联网下载依赖；常规构建不使用 `--write-locks`。有意升级依赖后才更新锁文件，并复核差异。不要将签名文件、密码或 `local.properties` 提交到仓库。本地脚本和 GitHub 发布工作流都核对构建 18 的证书，覆盖安装需沿用同一签名。
 
 自动化覆盖历史缓存、趋势点选择、前台刷新与失败退避、多组件调度、并发请求合并和取消。编译、Lint 与单元测试不能替代真机页面、小组件调度和点击行为验收；交付报告会分别标明。
 
