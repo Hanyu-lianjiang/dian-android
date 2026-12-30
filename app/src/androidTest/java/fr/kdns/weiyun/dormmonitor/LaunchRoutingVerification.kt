@@ -49,7 +49,9 @@ class LaunchRoutingVerification(private val instrumentation: Instrumentation) {
                 val factory = object : ViewModelProvider.Factory {
                     @Suppress("UNCHECKED_CAST")
                     override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                        MonitorModel(app, api, UpdateSource { null }) as T
+                        // Simulate quick re-entry even when a software emulator
+                        // takes over 15 seconds to switch between activities.
+                        MonitorModel(app, api, UpdateSource { null }) { 100_000L } as T
                 }
                 vm = ViewModelProvider(activity, factory)[MonitorModel::class.java]
                 expect(vm.page == "home", "Cold launcher did not open overview")

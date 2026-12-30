@@ -7,6 +7,8 @@ import android.net.Uri
 import android.os.Build
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -18,7 +20,10 @@ import java.security.MessageDigest
 internal const val UPDATE_REPOSITORY = "Hanyu-lianjiang/dian-android"
 data class AppRelease(val version: String, val page: String, val apk: String?, val versionCode: Long? = null, val sha256: String? = null)
 internal data class UpdateState(val checking: Boolean = false, val message: String = "", val release: AppRelease? = null,
-    val downloading: Boolean = false, val downloadProgress: Int = 0, val downloadedFile: String? = null)
+    val downloading: Boolean = false, val downloadProgress: Int = 0, val downloadedFile: String? = null,
+    val verifying: Boolean = false) {
+    val busy: Boolean get() = checking || downloading || verifying
+}
 fun interface UpdateSource { suspend fun latest(): AppRelease? }
 
 /** Compare stable version tags only; a prerelease must never replace a stable build. */
@@ -59,6 +64,20 @@ internal fun releaseTagMatchesBuild(tag: String, versionName: String, versionCod
     return normalizedTag == versionName || normalizedTag == "$versionName.$versionCode"
 }
 
+/** A release may also contain an instrumentation APK. Only download the
+ * file named by the checksum manifest when it specifies one. */
+internal fun releaseApkName(names: List<String>, expected: String?): String? {
+    val apks = names.filter { it.endsWith(".apk", ignoreCase = true) }
+    if (!expected.isNullOrBlank()) return apks.firstOrNull { it == expected }
+    return apks.firstOrNull { it.startsWith("dian-", ignoreCase = true) } ?: apks.singleOrNull()
+}
+
+private const val MAX_APK_BYTES = 200L * 1024 * 1024
+
+/** Progress reaches 100 only once the complete, checked file has been moved. */
+internal fun downloadPercent(bytes: Long, total: Long): Int =
+    if (total <= 0) 0 else (bytes.coerceIn(0, MAX_APK_BYTES) * 100 / total).coerceAtMost(99).toInt()
+
 internal suspend fun downloadReleaseApk(url: String, expectedSha256: String?, context: Context, onProgress: (Int) -> Unit): File = withContext(Dispatchers.IO) {
     require(releaseUrlAllowed(url, true)) { "更新地址无效" }
     val directory = File(context.filesDir, "updates").apply { mkdirs() }
@@ -66,8 +85,10 @@ internal suspend fun downloadReleaseApk(url: String, expectedSha256: String?, co
     val partial = File(directory, "update.apk.part")
     var connection: HttpURLConnection? = null
     try {
+        val caller = currentCoroutineContext()
         var current = URL(url)
         repeat(6) { attempt ->
+            caller.ensureActive()
             connection = current.openConnection() as HttpURLConnection
             connection!!.instanceFollowRedirects = false
             connection!!.connectTimeout = 15_000
@@ -82,23 +103,35 @@ internal suspend fun downloadReleaseApk(url: String, expectedSha256: String?, co
             } else {
                 check(status == HttpURLConnection.HTTP_OK) { "下载失败（HTTP $status）" }
                 val total = connection!!.contentLengthLong
+                require(total <= MAX_APK_BYTES) { "安装包超过允许大小" }
                 var readTotal = 0L
+                var percent = 0
                 val sha = MessageDigest.getInstance("SHA-256")
                 connection!!.inputStream.use { input -> partial.outputStream().buffered().use { output ->
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
-                        val count = input.read(buffer); if (count < 0) break
-                        output.write(buffer, 0, count); sha.update(buffer, 0, count); readTotal += count
-                        if (total > 0) onProgress(((readTotal * 100 / total).toInt()).coerceIn(0, 99))
-                        require(readTotal <= 200L * 1024 * 1024) { "安装包超过允许大小" }
+                        caller.ensureActive()
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        readTotal += count
+                        require(readTotal <= MAX_APK_BYTES) { "安装包超过允许大小" }
+                        output.write(buffer, 0, count)
+                        sha.update(buffer, 0, count)
+                        val next = downloadPercent(readTotal, total)
+                        if (next > percent) {
+                            percent = next
+                            withContext(Dispatchers.Main.immediate) { onProgress(next) }
+                        }
                     }
                 } }
+                caller.ensureActive()
                 check(readTotal > 0) { "下载文件为空" }
+                check(total < 0 || readTotal == total) { "安装包未下载完整，请重试" }
                 val digest = sha.digest().joinToString("") { "%02x".format(it) }
                 require(expectedSha256 == null || digest.equals(expectedSha256, ignoreCase = true)) { "安装包校验失败，请重新下载" }
                 if (target.exists()) check(target.delete()) { "无法替换旧安装包" }
                 check(partial.renameTo(target)) { "无法保存安装包" }
-                onProgress(100)
+                withContext(Dispatchers.Main.immediate) { onProgress(100) }
                 return@withContext target
             }
         }
@@ -118,7 +151,8 @@ internal fun verifiedInstallIntent(context: Context, apk: File): Intent {
     fun fingerprints(signatures: Array<android.content.pm.Signature>?) = signatures.orEmpty().map {
         MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).joinToString("") { byte -> "%02x".format(byte) }
     }.toSet()
-    require(currentSignatures != null && fingerprints(currentSignatures).isNotEmpty() && fingerprints(currentSignatures) == fingerprints(updateSignatures)) { "签名不匹配，请从官方发布页获取更新" }
+    val installedSigners = fingerprints(currentSignatures)
+    require(installedSigners.isNotEmpty() && installedSigners == fingerprints(updateSignatures)) { "签名不匹配，请从官方发布页获取更新" }
     val updateCode = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
     val installedCode = if (Build.VERSION.SDK_INT >= 28) current.longVersionCode else @Suppress("DEPRECATION") current.versionCode.toLong()
     require(updateCode > installedCode) { "此安装包不是更新版本" }
@@ -132,6 +166,8 @@ internal class GitHubUpdates : UpdateSource {
         val connection = URL("https://api.github.com/repos/$UPDATE_REPOSITORY/releases/latest").openConnection() as HttpURLConnection
         try {
             connection.connectTimeout = 12_000; connection.readTimeout = 12_000
+            connection.useCaches = false
+            connection.setRequestProperty("Cache-Control", "no-cache")
             connection.setRequestProperty("Accept", "application/vnd.github+json")
             connection.setRequestProperty("User-Agent", "Dian/${BuildConfig.VERSION_NAME}")
             connection.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
@@ -154,12 +190,15 @@ internal class GitHubUpdates : UpdateSource {
                 val assetConnection = URL(assetUrl).openConnection() as HttpURLConnection
                 try {
                     assetConnection.connectTimeout = 12_000; assetConnection.readTimeout = 12_000
+                    assetConnection.useCaches = false
+                    assetConnection.setRequestProperty("Cache-Control", "no-cache")
                     assetConnection.setRequestProperty("User-Agent", "Dian/${BuildConfig.VERSION_NAME}")
                     JSONObject(assetConnection.inputStream.bufferedReader().use { it.readText() })
                 } finally { assetConnection.disconnect() }
             }
-            val apkAsset = rows.firstOrNull { it.optString("name").startsWith("dian-", true) && it.optString("name").endsWith(".apk", true) }
-                ?: rows.firstOrNull { it.optString("name").endsWith(".apk", true) }
+            val expected = metadata?.takeUnless { it.isNull("apkName") }?.optString("apkName")
+            val name = releaseApkName(rows.map { it.optString("name") }, expected)
+            val apkAsset = rows.firstOrNull { it.optString("name") == name }
             val apk = apkAsset?.optString("browser_download_url")?.takeIf { releaseUrlAllowed(it, true) }
             val versionCode = metadata?.optLong("versionCode")?.takeIf { it > 0 }
             val sha256 = metadata?.optString("sha256")?.takeIf { it.matches(Regex("[a-fA-F0-9]{64}")) }

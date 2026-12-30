@@ -14,7 +14,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument('--adb', required=True)
 parser.add_argument('--serial', required=True)
 parser.add_argument('--output', required=True)
-parser.add_argument('--focus', choices=('all', 'import-update', 'brand', 'widget'), default='all')
+parser.add_argument('--focus', choices=('all', 'import-update', 'brand', 'widget', 'refresh'), default='all')
 args = parser.parse_args()
 out = Path(args.output).resolve()
 shots = out / 'screenshots'
@@ -112,6 +112,14 @@ def back():
 
 
 try:
+    if args.focus == 'refresh':
+        result = adb('shell', 'am', 'instrument', '-w', '-e', 'page', 'refresh',
+                     package + '.test/' + package + '.VisualVerification').decode()
+        (out / 'refresh-instrumentation.log').write_text(result, encoding='utf-8')
+        if 'refresh checks passed' not in result or 'INSTRUMENTATION_CODE: 0' not in result:
+            raise AssertionError(result)
+        print(result, flush=True)
+        raise SystemExit(0)
     if args.focus == 'widget':
         result = adb('shell', 'am', 'instrument', '-w', '-e', 'page', 'widget-palettes', package + '.test/' + package + '.VisualVerification').decode()
         assert '132 native widget renders' in result, result
@@ -295,7 +303,8 @@ try:
     print(json.dumps(results, ensure_ascii=True, indent=2))
 finally:
     if args.focus in ('import-update', 'brand'): adb('shell', 'settings', 'put', 'system', 'font_scale', '1.0')
-    adb('shell', 'wm', 'size', 'reset'); adb('shell', 'wm', 'density', 'reset')
+    if args.focus != 'refresh':
+        adb('shell', 'wm', 'size', 'reset'); adb('shell', 'wm', 'density', 'reset')
     adb('shell', 'am', 'force-stop', package)
     for proc in processes:
         try:

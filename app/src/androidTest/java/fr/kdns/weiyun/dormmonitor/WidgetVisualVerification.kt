@@ -29,12 +29,11 @@ internal fun Instrumentation.verifyWidgetPalettes() {
                         for ((style, label) in listOf(WidgetAppearance.NORMAL to "正常", WidgetAppearance.WARNING to "电量偏低", WidgetAppearance.ERROR to "稍后重试", WidgetAppearance.LOADING to "正在同步")) {
                             val id = 99201
                             val remote = RemoteViews(targetContext.packageName, R.layout.widget_dorm_electric)
-                            WidgetAppearance.apply(targetContext, remote)
+                            WidgetAppearance.apply(targetContext, remote, id, style)
                             remote.setTextViewText(R.id.widget_location, "塔影下L2号楼 · L2-505")
                             remote.setTextViewText(R.id.widget_remaining, if (style == WidgetAppearance.WARNING) "18.20" else "143.07")
                             remote.setTextViewText(R.id.widget_status, label)
                             remote.setTextViewText(R.id.widget_updated, "数据 16:29 · 同步 16:32")
-                            WidgetAppearance.setStatus(targetContext, remote, id, style)
                             val root = remote.apply(targetContext, FrameLayout(targetContext))
                             val density = targetContext.resources.displayMetrics.density
                             val width = (320 * density).toInt()
@@ -77,6 +76,46 @@ internal fun Instrumentation.verifyWidgetPalettes() {
                             check(root.findViewById<TextView>(R.id.widget_remaining).text.toString() == if (style == WidgetAppearance.WARNING) "18.20" else "143.07")
                             check(status.currentTextColor == WidgetAppearance.swatch(targetContext, style).foreground)
                             check(root.findViewById<TextView>(R.id.widget_remaining).currentTextColor == WidgetAppearance.swatch(targetContext, if (style == WidgetAppearance.LOADING) WidgetAppearance.NORMAL else style).foreground)
+                            if (palette == "mist" && mode == "light" && style == WidgetAppearance.WARNING) {
+                                // A failed refresh must only replace the badge. A later theme
+                                // change should still distinguish the retained low reading.
+                                val value = root.findViewById<TextView>(R.id.widget_remaining)
+                                val updated = root.findViewById<TextView>(R.id.widget_updated)
+                                val previousColor = value.currentTextColor
+                                val failure = RemoteViews(targetContext.packageName, R.layout.widget_dorm_electric)
+                                failure.setTextViewText(R.id.widget_status, "同步失败")
+                                WidgetAppearance.updateBadge(targetContext, failure, id, WidgetAppearance.ERROR)
+                                failure.reapply(targetContext, root)
+                                check(value.text.toString() == "18.20" && value.currentTextColor == previousColor)
+                                check(updated.text.toString() == "数据 16:29 · 同步 16:32")
+                                check(status.text.toString() == "同步失败")
+                                val tinted = RemoteViews(targetContext.packageName, R.layout.widget_dorm_electric)
+                                WidgetAppearance.recolor(targetContext, tinted, id)
+                                tinted.reapply(targetContext, root)
+                                check(value.currentTextColor == WidgetAppearance.swatch(targetContext, WidgetAppearance.WARNING).foreground)
+                                check(status.currentTextColor == WidgetAppearance.swatch(targetContext, WidgetAppearance.ERROR).foreground)
+                                val minWidth = (180 * density).toInt()
+                                val minHeight = (110 * density).toInt()
+                                root.measure(android.view.View.MeasureSpec.makeMeasureSpec(minWidth, android.view.View.MeasureSpec.EXACTLY),
+                                    android.view.View.MeasureSpec.makeMeasureSpec(minHeight, android.view.View.MeasureSpec.EXACTLY))
+                                root.layout(0, 0, minWidth, minHeight)
+                                val button = root.findViewById<ImageView>(R.id.widget_refresh)
+                                check(value.width > 0 && value.height > 0 && button.width > 0 && button.height > 0)
+                                check(updated.bottom <= minHeight)
+                                // A 2x system font on a minimum-size widget must leave
+                                // the reading and manual refresh affordance visible.
+                                val largeText = RemoteViews(targetContext.packageName, R.layout.widget_dorm_electric)
+                                largeText.setTextViewText(R.id.widget_remaining, "1288.62")
+                                WidgetAppearance.fitLabels(largeText, 2f, null)
+                                largeText.reapply(targetContext, root)
+                                root.measure(android.view.View.MeasureSpec.makeMeasureSpec(minWidth, android.view.View.MeasureSpec.EXACTLY),
+                                    android.view.View.MeasureSpec.makeMeasureSpec(minHeight, android.view.View.MeasureSpec.EXACTLY))
+                                root.layout(0, 0, minWidth, minHeight)
+                                check(value.height >= 26 * density && value.layout.lineCount == 1)
+                                check(value.layout.getLineEnd(0) == value.text.length)
+                                check(updated.bottom <= minHeight && updated.layout.getEllipsisCount(0) == 0)
+                                check(button.parent is android.view.View && (button.parent as android.view.View).height >= 26 * density)
+                            }
                             Appearance(mode = if (mode == "black") "dark" else mode, palette = palette, custom = custom, black = mode == "black").save(prefs)
                         }
                     }

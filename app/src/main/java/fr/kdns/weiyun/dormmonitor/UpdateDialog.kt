@@ -12,7 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -21,8 +21,10 @@ import top.yukonga.miuix.kmp.extra.SuperDialog
 
 @Composable
 internal fun UpdateDialog(show: MutableState<Boolean>, update: UpdateState, onDownload: () -> Unit, onInstall: () -> Unit) {
-    val maxHeight = LocalConfiguration.current.screenHeightDp.dp * .7f
-    val largeText = LocalDensity.current.fontScale > 1.25f
+    val density = LocalDensity.current
+    val windowHeight = LocalWindowInfo.current.containerSize.height
+    val maxHeight = with(density) { windowHeight.toDp() } * .7f
+    val largeText = density.fontScale > 1.25f
     val status = update.message.takeUnless { it == "发现新版本 ${update.release?.version}" }.orEmpty()
     SuperDialog(show = show, onDismissRequest = { show.value = false }) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -48,8 +50,12 @@ internal fun UpdateDialog(show: MutableState<Boolean>, update: UpdateState, onDo
                         color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                     val install = update.downloadedFile != null
                     val action = if (install) onInstall else onDownload
-                    val label = if (install) "安装更新" else "下载更新"
-                    val enabled = install || update.release?.apk != null
+                    val label = when {
+                        update.verifying -> "正在校验…"
+                        install -> "安装更新"
+                        else -> "下载更新"
+                    }
+                    val enabled = !update.busy && (install || update.release?.apk != null)
                     if (stackButtons) {
                         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             AppButton(label, action, Modifier.fillMaxWidth(), enabled = enabled, primary = true)

@@ -42,4 +42,19 @@ class HistoryMemoryCacheTest {
         assertNotNull(cache.get("a", TrendRange.DAY))
         assertNull(cache.get("b", TrendRange.DAY))
     }
+
+    @Test fun newMeterReadingInvalidatesEveryRangeButKeepsLastGoodCharts() {
+        val cache = HistoryMemoryCache()
+        TrendRange.entries.forEach { cache.put("a", it, points) }
+        cache.put("b", TrendRange.DAY, points)
+        cache.invalidate("a")
+        TrendRange.entries.forEach {
+            assertFalse(cache.isFresh("a", it))
+            assertSame(points, cache.get("a", it))
+        }
+        assertTrue(cache.isFresh("b", TrendRange.DAY))
+        cache.put("a", TrendRange.DAY, points)
+        assertTrue(cache.isFresh("a", TrendRange.DAY))
+        assertFalse(cache.isFresh("a", TrendRange.WEEK))
+    }
 }

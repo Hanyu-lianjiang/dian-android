@@ -4,6 +4,36 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AppUpdatesTest {
+    @Test fun checksumManifestChoosesTheExactApkEvenIfAnOlderAssetAppearsFirst() {
+        val files = listOf("dian-old.apk", "update.json", "dian-1.0.1.apk", "visual-verification.apk")
+        assertEquals("dian-1.0.1.apk", releaseApkName(files, "dian-1.0.1.apk"))
+        assertNull(releaseApkName(files, "missing.apk"))
+        assertNull(releaseApkName(files, "update.json"))
+    }
+
+    @Test fun legacyReleasesPreferTheAppAndAvoidAmbiguousFallbacks() {
+        assertEquals("dian-1.0.1.apk", releaseApkName(listOf("tests.apk", "dian-1.0.1.apk"), null))
+        assertEquals("release.APK", releaseApkName(listOf("README", "release.APK"), ""))
+        assertNull(releaseApkName(listOf("a.apk", "b.apk"), null))
+        assertNull(releaseApkName(emptyList(), ""))
+    }
+
+    @Test fun progressNeverClaimsSuccessUntilTheFileHasBeenChecked() {
+        assertEquals(0, downloadPercent(12, -1))
+        assertEquals(0, downloadPercent(12, 0))
+        assertEquals(46, downloadPercent(93, 200))
+        assertEquals(99, downloadPercent(200, 200))
+        assertEquals(99, downloadPercent(201, 200))
+    }
+
+    @Test fun blockingUpdateOperationsAreMutuallyExclusive() {
+        assertFalse(UpdateState().busy)
+        assertTrue(UpdateState(checking = true).busy)
+        assertTrue(UpdateState(downloading = true).busy)
+        assertTrue(UpdateState(verifying = true).busy)
+        assertFalse(UpdateState(downloadedFile = "update.apk").busy)
+    }
+
     @Test fun comparesStableVersionsNumerically() {
         assertTrue(compareAppVersions("v2.10.0", "2.2.1")!! > 0)
         assertTrue(compareAppVersions("2.2.0", "2.2.1")!! < 0)

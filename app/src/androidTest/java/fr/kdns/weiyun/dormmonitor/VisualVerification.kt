@@ -35,6 +35,7 @@ class VisualVerification : Instrumentation() {
     private lateinit var args: Bundle
     override fun onCreate(arguments: Bundle?) { args = arguments ?: Bundle(); start() }
     override fun onStart() {
+        if (args.getString("page") == "refresh") { verifyRefresh(); return }
         if (args.getString("page") == "launch-routing") { LaunchRoutingVerification(this).run(); return }
         if (args.getString("page") == "session-startup") { SessionStartupVerification(this).run(); return }
         if (args.getString("page") == "widget-palettes") { verifyWidgetPalettes(); return }
@@ -215,7 +216,11 @@ internal class FixtureApi(empty: Boolean, private val feedback: String, private 
             check(body?.getString("campus") == "campus-jf" && body.getString("building") == "7" && body.getString("room") == "201")
             JSONObject().put("ok", true)
         }
-        path.startsWith("/api/dorms/") -> JSONObject().put("dorm", rooms.getJSONObject(0))
+        path.startsWith("/api/dorms/") -> {
+            val id = android.net.Uri.parse(path).lastPathSegment
+            val room = (0 until rooms.length()).map { rooms.getJSONObject(it) }.single { it.getString("id") == id }
+            JSONObject().put("dorm", room)
+        }
         else -> JSONObject().put("canImport", true).put("dorms", rooms)
         }
     }

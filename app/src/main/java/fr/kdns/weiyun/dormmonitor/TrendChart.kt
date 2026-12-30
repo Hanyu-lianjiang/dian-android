@@ -16,6 +16,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.Instant
@@ -27,7 +32,11 @@ import kotlin.math.max
 @Composable fun TrendChart(points: List<TrendPoint>, compact: Boolean = false) {
     val data = remember(points) { normalizedTrendPoints(points) }
     if (data.isEmpty()) { Text("暂无历史采样", color = MaterialTheme.colorScheme.onSurfaceVariant); return }
-    var selected by remember(data) { mutableIntStateOf(data.lastIndex) }
+    var cursor by remember { mutableStateOf<Long?>(null) }
+    val selected = trendCursorIndex(data, cursor)
+    fun select(index: Int) {
+        cursor = data.getOrNull(index)?.timestamp?.takeUnless { index == data.lastIndex }
+    }
     val line = MaterialTheme.colorScheme.primary
     val grid = MaterialTheme.colorScheme.outlineVariant
     val label = MaterialTheme.colorScheme.onSurfaceVariant
@@ -42,18 +51,38 @@ import kotlin.math.max
     val low = bounds.first; val high = bounds.second
     val format = remember(firstTime, lastTime) { DateTimeFormatter.ofPattern(if (lastTime - firstTime >= 86400000L) "MM-dd HH:mm" else "HH:mm:ss").withZone(ZoneId.of("Asia/Shanghai")) }
     val valueFormat = remember { DateTimeFormatter.ofPattern("MM-dd HH:mm:ss").withZone(ZoneId.of("Asia/Shanghai")) }
-    val sampleCount = remember(data) { data.sumOf { it.samples } }
+    val sampleCount = remember(data) { if (compact) 0 else data.sumOf { it.samples } }
+    val density = LocalDensity.current
+    val paint = remember(density, label) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = label.toArgb()
+            textSize = with(density) { 11.sp.toPx() }
+        }
+    }
+    val gridLabels = remember(low, high, compact) {
+        if (compact) emptyList() else (0..4).map { decimal(low + (high - low) * it / 4) }
+    }
+    val left = remember(gridLabels, paint, density) {
+        with(density) { if (compact) 4.dp.toPx() else gridLabels.maxOf { paint.measureText(it) } + 10.dp.toPx() }
+    }
+    val active = data[selected]
+    val reading = if (compact) "" else "${valueFormat.format(Instant.ofEpochMilli(active.timestamp))} · ${decimal(active.remaining)} 度"
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (!compact) Text("剩余电量（度）", style = MaterialTheme.typography.labelMedium, color = label)
-        val interaction = if (compact) Modifier else Modifier.pointerInput(data) {
+        val interaction = if (compact) Modifier else Modifier.semantics {
+            contentDescription = "电量趋势，$reading"
+            customActions = buildList {
+                if (selected > 0) add(CustomAccessibilityAction("上一个采样点") { select(selected - 1); true })
+                if (selected < data.lastIndex) add(CustomAccessibilityAction("下一个采样点") { select(selected + 1); true })
+            }
+        }.pointerInput(data, left) {
             detectTapGestures { position ->
-                val left = 62.dp.toPx(); val width = (size.width - left - 12.dp.toPx()).coerceAtLeast(1f)
+                val width = (size.width - left - 12.dp.toPx()).coerceAtLeast(1f)
                 val target = firstTime + (((position.x - left) / width).coerceIn(0f, 1f) * timeSpan).toLong()
-                selected = data.indices.minByOrNull { abs(data[it].timestamp - target) } ?: 0
+                select(data.indices.minByOrNull { abs(data[it].timestamp - target) } ?: 0)
             }
         }
         Box(Modifier.fillMaxWidth().height(if (compact) 76.dp else 210.dp).then(interaction).drawWithCache {
-            val left = if (compact) 4.dp.toPx() else 62.dp.toPx()
             val right = size.width - if (compact) 4.dp.toPx() else 12.dp.toPx()
             val top = 10.dp.toPx(); val bottom = size.height - if (compact) 8.dp.toPx() else 32.dp.toPx()
             val plotWidth = (right - left).coerceAtLeast(1f)
@@ -65,32 +94,50 @@ import kotlin.math.max
                 for (index in 1 until vertices.size) lineTo(vertices[index].x, vertices[index].y)
             }
             val stroke = Stroke(width = (if (compact) 1.25.dp else 1.5.dp).toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = label.toArgb(); textSize = 10.sp.toPx() }
-            val gridLines = (0..4).map { index -> val value = low + (high - low) * index / 4; y(value) to decimal(value) }
-            val indices = when {
-                data.size == 1 -> listOf(0)
-                lastTime - firstTime >= 86400000L && plotWidth < 280.dp.toPx() -> listOf(0, data.lastIndex)
-                else -> listOf(0, data.lastIndex / 2, data.lastIndex).distinct()
+            val gridLines = (0..4).map { index -> y(low + (high - low) * index / 4) to gridLabels.getOrNull(index) }
+            val labels = buildList {
+                if (!compact) {
+                    fun time(index: Int) = format.format(Instant.ofEpochMilli(data[index].timestamp))
+                    if (data.size == 1) add(Triple(vertices.first().x, time(0), Paint.Align.CENTER))
+                    else {
+                        val start = time(0)
+                        val end = time(data.lastIndex)
+                        val space = 8.dp.toPx()
+                        val startRight = left + paint.measureText(start) + space
+                        val endLeft = right - paint.measureText(end) - space
+                        if (startRight <= endLeft) {
+                            add(Triple(left, start, Paint.Align.LEFT))
+                            val mid = data.lastIndex / 2
+                            val cx = vertices[mid].x
+                            val halfWidth = paint.measureText(time(mid)) / 2
+                            if (cx - halfWidth >= startRight && cx + halfWidth <= endLeft) {
+                                add(Triple(cx, time(mid), Paint.Align.CENTER))
+                            }
+                        }
+                        add(Triple(right, end, Paint.Align.RIGHT))
+                    }
+                }
             }
-            val labels = indices.map { index -> Triple(vertices[index].x, format.format(Instant.ofEpochMilli(data[index].timestamp)), when { data.size == 1 -> Paint.Align.CENTER; index == 0 -> Paint.Align.LEFT; index == data.lastIndex -> Paint.Align.RIGHT; else -> Paint.Align.CENTER }) }
             onDrawBehind {
                 gridLines.forEach { (py, text) ->
                     drawLine(grid.copy(alpha = .45f), Offset(left, py), Offset(right, py), .5.dp.toPx())
-                    if (!compact) { paint.textAlign = Paint.Align.RIGHT; drawContext.canvas.nativeCanvas.drawText(text, left - 8.dp.toPx(), py + 3.dp.toPx(), paint) }
+                    if (text != null) {
+                        paint.textAlign = Paint.Align.RIGHT
+                        drawContext.canvas.nativeCanvas.drawText(text, left - 8.dp.toPx(), py + 3.dp.toPx(), paint)
+                    }
                 }
                 if (data.size > 1) drawPath(path, line, style = stroke)
                 if (!compact) {
                     if (plotWidth / data.size > 5.dp.toPx()) vertices.forEach { drawCircle(line, 1.dp.toPx(), it) }
                     labels.forEach { (px, text, align) -> paint.textAlign = align; drawContext.canvas.nativeCanvas.drawText(text, px, size.height - 8.dp.toPx(), paint) }
                 }
-                val active = vertices[if (compact) data.lastIndex else selected.coerceIn(data.indices)]
-                if (!compact) drawLine(line.copy(alpha = .22f), Offset(active.x, top), Offset(active.x, bottom), .75.dp.toPx())
-                drawCircle(line, if (compact) 2.5.dp.toPx() else 3.5.dp.toPx(), active)
+                val marker = vertices[selected]
+                if (!compact) drawLine(line.copy(alpha = .22f), Offset(marker.x, top), Offset(marker.x, bottom), .75.dp.toPx())
+                drawCircle(line, if (compact) 2.5.dp.toPx() else 3.5.dp.toPx(), marker)
             }
         })
         if (!compact) {
-            val active = data[selected.coerceIn(data.indices)]
-            Text("${valueFormat.format(Instant.ofEpochMilli(active.timestamp))} · ${decimal(active.remaining)} 度", style = MaterialTheme.typography.bodyMedium)
+            Text(reading, style = MaterialTheme.typography.bodyMedium)
             Text("$sampleCount 条采样 · ${data.size} 个绘图点", style = MaterialTheme.typography.bodySmall, color = label)
         }
     }

@@ -1,6 +1,7 @@
 package fr.kdns.weiyun.dormmonitor
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -44,11 +45,13 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable internal fun AppTextField(value: String, onValueChange: (String) -> Unit, label: String, modifier: Modifier = Modifier,
     enabled: Boolean = true, singleLine: Boolean = true, keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
-    visualTransformation: VisualTransformation = VisualTransformation.None) {
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    keyboardActions: KeyboardActions = KeyboardActions.Default, trailingIcon: (@Composable () -> Unit)? = null) {
     top.yukonga.miuix.kmp.basic.TextField(value = value, onValueChange = onValueChange, label = label, modifier = modifier.fillMaxWidth(),
         backgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh, labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-        enabled = enabled, singleLine = singleLine, keyboardOptions = keyboardOptions, visualTransformation = visualTransformation)
+        enabled = enabled, singleLine = singleLine, keyboardOptions = keyboardOptions, keyboardActions = keyboardActions,
+        visualTransformation = visualTransformation, trailingIcon = trailingIcon)
 }
 
 @Composable internal fun SectionTitle(text: String) { Text(text, style = MaterialTheme.typography.titleMedium) }

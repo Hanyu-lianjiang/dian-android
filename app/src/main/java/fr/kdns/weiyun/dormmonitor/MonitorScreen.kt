@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -58,19 +59,23 @@ class MainActivity : ComponentActivity() {
     }
     override fun onResume() {
         super.onResume()
-        ViewModelProvider(this)[MonitorModel::class.java].continueInstallAfterPermission()
+        ViewModelProvider(this)[MonitorModel::class.java].apply {
+            continueInstallAfterPermission()
+            checkForUpdatesOnResume()
+        }
     }
 }
 
 @Composable fun MonitorScreen(vm: MonitorModel = viewModel()) {
+    ForegroundRefresh(vm)
     if (vm.sessionStartup != SessionStartup.READY) {
         SessionStartupScreen(vm)
         return
     }
-    var json by remember { mutableStateOf("") }
+    var json by remember(vm.username, vm.page) { mutableStateOf("") }
     var appearanceOrigin by remember { mutableStateOf("home") }
-    val confirmRemove = remember { mutableStateOf(false) }
-    val confirmAuth = remember { mutableStateOf(false) }
+    val confirmRemove = remember(vm.page, vm.selected?.optString("id")) { mutableStateOf(false) }
+    val confirmAuth = remember(vm.page, vm.username) { mutableStateOf(false) }
     val updateDialog = remember { mutableStateOf(false) }
     LaunchedEffect(vm.updateState.release) { if (vm.updateState.release != null) updateDialog.value = true }
     val overviewScroll = rememberLazyListState()
@@ -82,6 +87,7 @@ class MainActivity : ComponentActivity() {
     val subPage = vm.page in listOf("detail", "widget", "about", "register", "appearance", "threshold", "authorization")
     fun appearance() { appearanceOrigin = vm.page; vm.clearError(); vm.page = "appearance" }
     fun back() {
+        if (vm.page == "detail") { vm.openOverview(); return }
         vm.clearError()
         vm.page = when (vm.page) {
             "appearance" -> appearanceOrigin
@@ -93,7 +99,7 @@ class MainActivity : ComponentActivity() {
     BackHandler(vm.page != "home") { if (!vm.busy || vm.page == "detail") back() }
     MiuixScaffold(topBar = {
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (subPage) IconButton(onClick = ::back, enabled = !vm.busy || vm.page == "detail") { Icon(Icons.Outlined.ArrowBack, "返回") }
+            if (subPage) IconButton(onClick = ::back, enabled = !vm.busy || vm.page == "detail") { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") }
             else if (loggedIn) Icon(destination.icon, null, Modifier.padding(end = 12.dp).size(28.dp), tint = MaterialTheme.colorScheme.primary)
             else BrandMark(Modifier.padding(end = 12.dp).size(28.dp))
             Text(when (vm.page) { "register" -> "注册账号"; "appearance" -> "主题与外观"; "widget" -> "桌面小组件"; "threshold" -> "低电量提醒"; "authorization" -> "学校查询授权"; "detail" -> vm.selected?.optString("title") ?: "宿舍详情"; "about" -> stringResource(R.string.about_app, stringResource(R.string.app_name)); else -> if (loggedIn) destination.title else stringResource(R.string.app_name) }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
@@ -146,9 +152,13 @@ class MainActivity : ComponentActivity() {
             Spacer(Modifier.height(24.dp))
             if (vm.sessionStartup == SessionStartup.RESTORING) {
                 CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.height(12.dp))
+                Text("正在恢复登录…", style = MaterialTheme.typography.bodyMedium)
             } else {
                 Text(vm.error.ifEmpty { "暂时无法连接，请稍后重试" }, style = MaterialTheme.typography.bodyMedium,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                Spacer(Modifier.height(8.dp))
+                Text("网络恢复后会自动重试", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(16.dp))
                 AppButton("重试", vm::restoreSession, icon = Icons.Outlined.Refresh)
             }

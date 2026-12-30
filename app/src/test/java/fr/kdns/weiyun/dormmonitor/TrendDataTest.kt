@@ -17,4 +17,13 @@ class TrendDataTest {
         val points = listOf(TrendPoint(3000L, 5.0), TrendPoint(1000L, 6.0), TrendPoint(0L, 2.0), TrendPoint(2000L, Double.NaN))
         assertEquals(listOf(1000L, 3000L), normalizedTrendPoints(points).map { it.timestamp })
     }
+
+    @Test fun pollingRetainsInspectedSampleButFollowsLatestByDefault() {
+        val data = (1..4).map { TrendPoint(it * 1000L, 10.0 - it) }
+        assertEquals(1, trendCursorIndex(data, 2000L))
+        assertEquals(0, trendCursorIndex(data.drop(1), 2000L))
+        assertEquals(1, trendCursorIndex(data.drop(2), 2000L))
+        assertEquals(3, trendCursorIndex(data, null))
+        assertEquals(-1, trendCursorIndex(emptyList(), null))
+    }
 }

@@ -1,5 +1,6 @@
 package fr.kdns.weiyun.dormmonitor
 
+import androidx.core.content.edit
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
@@ -33,9 +34,17 @@ import top.yukonga.miuix.kmp.theme.lightColorScheme as miuixLightColors
             )
         }.getOrDefault(Appearance())
     }
-    fun save(p: SharedPreferences) { p.edit().putString("mode", mode).putString("palette", palette).putString("custom", custom)
-        .putBoolean("black", black).putBoolean("floating", floating).putBoolean("importTab", importTab)
-        .putBoolean("compact", compact).putBoolean("miniTrend", miniTrend).putBoolean("glass", glass).apply() }
+    fun save(p: SharedPreferences) = p.edit {
+        putString("mode", mode)
+        putString("palette", palette)
+        putString("custom", custom)
+        putBoolean("black", black)
+        putBoolean("floating", floating)
+        putBoolean("importTab", importTab)
+        putBoolean("compact", compact)
+        putBoolean("miniTrend", miniTrend)
+        putBoolean("glass", glass)
+    }
 }
 internal data class PaletteOption(val id: String, val name: String, val color: Color)
 internal val paletteOptions = listOf(

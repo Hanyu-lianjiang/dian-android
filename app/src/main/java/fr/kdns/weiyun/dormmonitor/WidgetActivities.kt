@@ -4,14 +4,14 @@ import android.app.Application
 import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
+import org.json.JSONObject
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Refresh
@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -36,7 +37,9 @@ class WidgetConfigModel(app: Application) : AndroidViewModel(app) {
     var busy by mutableStateOf(false); private set
     var error by mutableStateOf(""); private set
     var loginRequired by mutableStateOf(false); private set
-    private var loadedSession = ""
+    private var loadedSession = -1L
+    private var loadedAt = 0L
+    private var rowsById = emptyMap<String, JSONObject>()
     private var initialized = false
     private val ctx get() = getApplication<Application>()
     private val repository = DormRepository(app)
@@ -46,22 +49,25 @@ class WidgetConfigModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             busy = true; error = ""; loginRequired = false
             try {
-                val session = SessionStore.get(ctx)
-                if (session.isEmpty()) throw DormApiException(401, "请先登录应用")
+                val session = SessionStore.revision()
+                if (!SessionStore.hasSession(ctx)) throw DormApiException(401, "请先登录应用")
                 val array = repository.call("/api/dorms?minutes=5&points=12").getJSONArray("dorms")
-                if (session != SessionStore.get(ctx)) throw DormApiException(401, "账号已变更，请重新选择")
-                val rows = (0 until array.length()).map { array.getJSONObject(it) }
+                if (session != SessionStore.revision()) throw DormApiException(401, "账号已变更，请重新选择")
+                val rows = array.uniqueRowsById()
+                rowsById = rows.associateBy { it.getString("id") }
+                loadedAt = SystemClock.elapsedRealtime()
                 dorms = rows.map { WidgetDorm(it.getString("id"), it.optString("title"), dormLocation(it)) }
                 if (!initialized || loadedSession != session) {
-                    val old = ctx.getSharedPreferences(DormWidgetProvider.PREFS_NAME, 0).getString(DormWidgetProvider.PREF_SELECTOR_PREFIX + widgetId, "")
-                    selectedId = rows.firstOrNull { it.optString("id") == old || it.optString("title") == old || it.optString("roomLabel") == old }?.getString("id")
+                    val prefs = ctx.getSharedPreferences(DormWidgetProvider.PREFS_NAME, 0)
+                    selectedId = rows.widgetRoom(prefs, widgetId)?.getString("id")
                     initialized = true
                 }
                 if (dorms.none { it.id == selectedId }) selectedId = null
                 loadedSession = session
-            } catch (e: Exception) {
-                dorms = emptyList(); selectedId = null
-                loginRequired = e is DormApiException && e.status == 401
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                dorms = emptyList(); selectedId = null; rowsById = emptyMap()
+                loginRequired = e is DormApiException && e.sessionInvalid
                 error = if (e is DormApiException) e.message ?: "加载失败，请重试" else "宿舍列表加载失败，请检查网络后重试"
             } finally { busy = false }
         }
@@ -74,12 +80,19 @@ class WidgetConfigModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             busy = true; error = ""
             try {
-                if (loadedSession != SessionStore.get(ctx)) throw DormApiException(401, "账号已变更，请重新选择")
                 val saved = withContext(Dispatchers.IO) {
-                    ctx.getSharedPreferences(DormWidgetProvider.PREFS_NAME, 0).edit().putString(DormWidgetProvider.PREF_SELECTOR_PREFIX + widgetId, id).commit()
+                    if (loadedSession != SessionStore.revision()) throw DormApiException(401, "账号已变更，请重新选择")
+                    ctx.getSharedPreferences(DormWidgetProvider.PREFS_NAME, 0).edit().bindWidget(widgetId, id).commit()
                 }
-                if (!saved) error = "保存失败，请重试" else onSaved()
-            } catch (e: Exception) { error = e.message ?: "保存失败，请重试" }
+                if (!saved) error = "保存失败，请重试" else {
+                    if (loadedSession != SessionStore.revision()) throw DormApiException(401, "账号已变更，请重新选择")
+                    // Paint the selected room immediately using the authenticated
+                    // picker response, even if the next OS wake-up is deferred.
+                    WidgetSync.configured(ctx, widgetId, rowsById.getValue(id), SystemClock.elapsedRealtime() - loadedAt)
+                    onSaved()
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { error = e.message ?: "保存失败，请重试" }
             finally { busy = false }
         }
     }
@@ -105,7 +118,6 @@ class DormWidgetConfigActivity : ComponentActivity() {
                 }, bottomBar = {
                     AppButton("保存", onClick = { model.save(widgetId) {
                         setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
-                        DormWidgetProvider.requestImmediateRefresh(this@DormWidgetConfigActivity, widgetId)
                         finish()
                     } }, enabled = !model.busy && model.selectedId != null, primary = true, modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(20.dp).height(52.dp))
                 }) { padding ->
@@ -114,7 +126,7 @@ class DormWidgetConfigActivity : ComponentActivity() {
                         if (model.error.isNotEmpty()) Text(model.error, color = MaterialTheme.colorScheme.error)
                         if (!model.busy && model.dorms.isEmpty() && model.error.isEmpty()) Text("当前账号尚未选择宿舍")
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (model.loginRequired || model.dorms.isEmpty()) AppButton(if (model.loginRequired) "登录应用" else "添加宿舍", onClick = { startActivity(Intent(this@DormWidgetConfigActivity, MainActivity::class.java)) })
+                            if (!model.busy && (model.loginRequired || model.dorms.isEmpty() && model.error.isEmpty())) AppButton(if (model.loginRequired) "登录应用" else "添加宿舍", onClick = { startActivity(Intent(this@DormWidgetConfigActivity, MainActivity::class.java)) })
                             WidgetRefreshButton(enabled = !model.busy) { model.load(widgetId) }
                         }
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {

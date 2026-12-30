@@ -1,5 +1,36 @@
 param([switch]$IncludeDeviceChecks)
 $ErrorActionPreference = 'Stop'
+
+# Keep the existing local APK name and prepare the three matching GitHub
+# assets from the very same verified build. Nothing is uploaded here.
+function Write-DianReleaseAssets {
+    param([string]$Apk, $Metadata)
+    $element = $Metadata.elements[0]
+    $versionName = [string]$element.versionName
+    $versionCode = [long]$element.versionCode
+    if ($Metadata.variantName -ne 'release' -or $Metadata.applicationId -ne 'fr.kdns.weiyun.dormmonitor' -or
+        $Metadata.elements.Count -ne 1 -or $versionCode -le 0 -or $versionName -notmatch '^[0-9]+(\.[0-9]+){1,3}$') {
+        throw 'Invalid release metadata'
+    }
+    $directory = Join-Path (Split-Path -Parent $Apk) "publish/v$versionName.$versionCode"
+    New-Item -ItemType Directory -Force -Path $directory | Out-Null
+    $name = "dian-$versionName.apk"
+    $asset = Join-Path $directory $name
+    Copy-Item -LiteralPath $Apk -Destination $asset -Force
+    $digest = (Get-FileHash -LiteralPath $asset -Algorithm SHA256).Hash.ToLowerInvariant()
+    $update = [ordered]@{
+        packageName = $Metadata.applicationId
+        versionName = $versionName
+        versionCode = $versionCode
+        apkName = $name
+        sha256 = $digest
+    }
+    $encoding = [Text.UTF8Encoding]::new($false)
+    [IO.File]::WriteAllText((Join-Path $directory 'update.json'), ($update | ConvertTo-Json) + "`n", $encoding)
+    [IO.File]::WriteAllText((Join-Path $directory 'SHA256SUMS.txt'), "$digest  $name`n", $encoding)
+    Write-Output "Release assets: $directory"
+}
+
 $required = @('JAVA_HOME', 'ANDROID_HOME', 'DORM_RELEASE_KEYSTORE', 'DORM_RELEASE_STORE_PASSWORD', 'DORM_RELEASE_KEY_ALIAS', 'DORM_RELEASE_KEY_PASSWORD')
 foreach ($name in $required) {
     if (-not [Environment]::GetEnvironmentVariable($name)) { throw "Missing environment variable: $name" }
@@ -11,7 +42,7 @@ $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\'
 if (-not $staging.StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid build staging directory' }
 New-Item -ItemType Directory -Path $staging | Out-Null
 & {
-    robocopy $source $staging /E /XD .gradle .idea build /XF local.properties /NFL /NDL /NJH /NJS /NP | Out-Null
+    robocopy $source $staging /E /XD .git .gradle .idea .kotlin build /XF local.properties /NFL /NDL /NJH /NJS /NP | Out-Null
     if ($LASTEXITCODE -ge 8) { throw 'Failed to stage Android project' }
     Push-Location $staging
     try {
@@ -26,11 +57,13 @@ New-Item -ItemType Directory -Path $staging | Out-Null
     $output = Join-Path $source 'app/build/outputs/apk/release'
     New-Item -ItemType Directory -Force -Path $output | Out-Null
     $apk = Join-Path $output "dorm-electric-$version.apk"
-    Copy-Item -LiteralPath (Join-Path $apkDir $metadata.elements[0].outputFile) -Destination $apk
+    $builtApk = Join-Path $apkDir $metadata.elements[0].outputFile
     $tools = Get-ChildItem -LiteralPath (Join-Path $env:ANDROID_HOME 'build-tools') -Directory | Sort-Object Name -Descending
     $signer = Join-Path $tools[0].FullName 'apksigner.bat'
-    & $signer verify --verbose $apk
+    & $signer verify --verbose $builtApk
     if ($LASTEXITCODE -ne 0) { throw 'APK signature verification failed' }
+    Copy-Item -LiteralPath $builtApk -Destination $apk -Force
+    Write-DianReleaseAssets -Apk $apk -Metadata $metadata
     $reports = Join-Path $source 'app/build/verification'
     New-Item -ItemType Directory -Force -Path $reports | Out-Null
     Copy-Item -LiteralPath (Join-Path $staging 'app/build/test-results/testReleaseUnitTest') -Destination $reports -Recurse -Force

@@ -21,7 +21,8 @@ import top.yukonga.miuix.kmp.extra.SuperArrow
     LaunchedEffect(vm.importStep) { scroll.scrollToItem(0) }
     val confirmation = vm.canImport && vm.importStep == 3
     val choices = remember(vm.importOptions, query) {
-        vm.importOptions.filter { it.optString("name").contains(query.trim(), ignoreCase = true) }
+        val term = query.trim()
+        if (term.isEmpty()) vm.importOptions else vm.importOptions.filter { it.optString("name").contains(term, ignoreCase = true) }
     }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = scroll,

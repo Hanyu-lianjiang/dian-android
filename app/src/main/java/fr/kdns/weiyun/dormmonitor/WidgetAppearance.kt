@@ -1,10 +1,13 @@
 package fr.kdns.weiyun.dormmonitor
 
+import androidx.core.content.edit
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
+import android.os.Bundle
+import android.util.TypedValue
 import android.widget.RemoteViews
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -57,52 +60,88 @@ object WidgetAppearance {
         return Swatch(readable, container)
     }
     @JvmStatic fun accent(context: Context) = swatch(context, NORMAL).foreground
-    @JvmStatic fun warning(context: Context) = swatch(context, WARNING).foreground
-    @JvmStatic fun danger(context: Context) = swatch(context, ERROR).foreground
 
-    private fun applyLabel(context: Context, views: RemoteViews, style: String) {
-        val colors = swatch(context, style)
+    private fun applyLabel(views: RemoteViews, colors: Swatch) {
         views.setInt(R.id.widget_status_background, "setColorFilter", colors.container)
         views.setTextColor(R.id.widget_status, colors.foreground)
         views.setTextColor(R.id.widget_status_dot, colors.foreground)
     }
 
-    @JvmStatic @JvmOverloads fun setStatus(context: Context, views: RemoteViews, widgetId: Int, style: String, updateValue: Boolean = true) {
-        applyLabel(context, views, style)
-        val valueStyle = if (style == LOADING) NORMAL else style
-        if (updateValue) views.setTextColor(R.id.widget_remaining, swatch(context, valueStyle).foreground)
-        // Only presentation roles are retained; no readings, account data or tokens.
-        context.getSharedPreferences(DormWidgetProvider.PREFS_NAME, 0).edit().apply {
+    /** Partial updates change just the badge. Keep a low reading highlighted. */
+    @JvmStatic fun updateBadge(context: Context, views: RemoteViews, widgetId: Int, style: String) {
+        applyLabel(views, swatch(context, style))
+        context.getSharedPreferences(DormWidgetProvider.PREFS_NAME, 0).edit {
             putString(STATUS_STYLE + widgetId, style)
-            if (updateValue) putString(VALUE_STYLE + widgetId, valueStyle)
-        }.apply()
+        }
     }
 
     @JvmStatic fun forgetStatus(context: Context, widgetId: Int) {
-        context.getSharedPreferences(DormWidgetProvider.PREFS_NAME, 0).edit()
-            .remove(STATUS_STYLE + widgetId).remove(VALUE_STYLE + widgetId).apply()
+        context.getSharedPreferences(DormWidgetProvider.PREFS_NAME, 0).edit {
+            remove(STATUS_STYLE + widgetId)
+            remove(VALUE_STYLE + widgetId)
+        }
     }
-    @JvmStatic @JvmOverloads fun apply(context: Context, views: RemoteViews, recolorRemaining: Boolean = true) {
-        val c = scheme(context)
+
+    @JvmStatic fun apply(context: Context, views: RemoteViews, widgetId: Int? = null, style: String = NORMAL) {
+        val valueStyle = if (style == LOADING) NORMAL else style
+        applyColors(views, scheme(context), style, valueStyle)
+        val scale = context.resources.configuration.fontScale
+        val options = if (widgetId != null && scale > 1.125f) runCatching {
+            AppWidgetManager.getInstance(context).getAppWidgetOptions(widgetId)
+        }.getOrNull() else null
+        fitLabels(views, scale, options)
+        // Only presentation roles are retained, never readings or account data.
+        if (widgetId != null) context.getSharedPreferences(DormWidgetProvider.PREFS_NAME, 0).edit {
+            putString(STATUS_STYLE + widgetId, style)
+            putString(VALUE_STYLE + widgetId, valueStyle)
+        }
+    }
+
+    // Labels share the available space with the auto-sized meter reading. At
+    // high font scales, unconstrained labels can reduce that entire row to 0dp.
+    // Use the launcher's smaller orientation and restore sp on larger widgets.
+    @JvmStatic fun fitLabels(views: RemoteViews, fontScale: Float, options: Bundle?) {
+        val width = (options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH) ?: 0).coerceAtLeast(180)
+        val height = (options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT) ?: 0).coerceAtLeast(110)
+        val limit = minOf(width / 160f, height / 96f)
+        fun label(id: Int, sp: Float) {
+            if (fontScale > limit) views.setTextViewTextSize(id, TypedValue.COMPLEX_UNIT_DIP, sp * limit)
+            else views.setTextViewTextSize(id, TypedValue.COMPLEX_UNIT_SP, sp)
+        }
+        label(R.id.widget_title, 14f)
+        label(R.id.widget_status_dot, 11f)
+        label(R.id.widget_status, 11f)
+        label(R.id.widget_location, 12f)
+        label(R.id.widget_unit, 13f)
+        label(R.id.widget_updated, 11f)
+    }
+
+    private fun applyColors(views: RemoteViews, c: ColorScheme, style: String, valueStyle: String) {
         views.setInt(R.id.widget_background_tint, "setColorFilter", c.surfaceContainer.toArgb())
         views.setInt(R.id.widget_icon, "setColorFilter", c.primary.toArgb())
         views.setTextColor(R.id.widget_title, c.onSurface.toArgb())
         listOf(R.id.widget_location, R.id.widget_updated, R.id.widget_unit).forEach { views.setTextColor(it, c.onSurfaceVariant.toArgb()) }
-        views.setTextColor(R.id.widget_refresh, c.primary.toArgb())
-        applyLabel(context, views, NORMAL)
-        if (recolorRemaining) views.setTextColor(R.id.widget_remaining, accent(context))
+        views.setInt(R.id.widget_refresh, "setColorFilter", c.primary.toArgb())
+        val badge = swatch(c, style)
+        applyLabel(views, badge)
+        val value = if (valueStyle == style) badge else swatch(c, valueStyle)
+        views.setTextColor(R.id.widget_remaining, value.foreground)
     }
-    internal fun recolor(context: Context, views: RemoteViews, widgetId: Int) {
+
+    internal fun recolor(context: Context, views: RemoteViews, widgetId: Int, colors: ColorScheme = scheme(context)) {
         val prefs = context.getSharedPreferences(DormWidgetProvider.PREFS_NAME, 0)
-        apply(context, views, recolorRemaining = false)
-        applyLabel(context, views, prefs.getString(STATUS_STYLE + widgetId, NORMAL) ?: NORMAL)
-        views.setTextColor(R.id.widget_remaining, swatch(context, prefs.getString(VALUE_STYLE + widgetId, NORMAL) ?: NORMAL).foreground)
+        applyColors(views, colors, prefs.getString(STATUS_STYLE + widgetId, NORMAL) ?: NORMAL,
+            prefs.getString(VALUE_STYLE + widgetId, NORMAL) ?: NORMAL)
     }
+
     fun updateAll(context: Context) {
         val manager = AppWidgetManager.getInstance(context)
-        manager.getAppWidgetIds(ComponentName(context, DormWidgetProvider::class.java)).forEach { id ->
+        val ids = manager.getAppWidgetIds(ComponentName(context, DormWidgetProvider::class.java))
+        if (ids.isEmpty()) return
+        val colors = scheme(context)
+        ids.forEach { id ->
             val views = RemoteViews(context.packageName, R.layout.widget_dorm_electric)
-            recolor(context, views, id)
+            recolor(context, views, id, colors)
             manager.partiallyUpdateAppWidget(id, views)
         }
     }

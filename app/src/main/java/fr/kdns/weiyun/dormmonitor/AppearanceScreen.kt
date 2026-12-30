@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -63,7 +64,7 @@ import androidx.compose.ui.unit.dp
             SettingsSwitch(Icons.Outlined.BlurOn, "液态玻璃", "通透底栏与柔和高光", p.glass) { save(p.copy(glass = it)) }; SettingsDivider()
             SettingsSwitch(Icons.Outlined.AddCircleOutline, "添加入口", "在底栏显示添加宿舍", p.importTab) { save(p.copy(importTab = it)) }; SettingsDivider()
             SettingsSwitch(Icons.Outlined.DensitySmall, "紧凑卡片", "减少卡片留白", p.compact) { save(p.copy(compact = it)) }; SettingsDivider()
-            SettingsSwitch(Icons.Outlined.ShowChart, "趋势缩略图", "在宿舍卡片显示近期趋势", p.miniTrend) { save(p.copy(miniTrend = it)) }
+            SettingsSwitch(Icons.AutoMirrored.Outlined.ShowChart, "趋势缩略图", "在宿舍卡片显示近期趋势", p.miniTrend) { save(p.copy(miniTrend = it)) }
         }
         AppButton("恢复默认外观", { save(Appearance()) }, Modifier.fillMaxWidth(), icon = Icons.Outlined.RestartAlt)
         Spacer(Modifier.height(24.dp))
