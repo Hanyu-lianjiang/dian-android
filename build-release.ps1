@@ -1,6 +1,20 @@
 param([switch]$IncludeDeviceChecks)
 $ErrorActionPreference = 'Stop'
 
+function Test-DianReleaseCertificate {
+    param([string]$Report)
+    $expected = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'scripts/production-cert.sha256') -Raw).Trim()
+    $signers = [regex]::Matches($Report, '(?i)certificate SHA-256 digest:\s*([0-9a-f]{64})\b')
+    if ($expected -notmatch '^[0-9a-f]{64}$' -or $signers.Count -eq 0 -or
+        $Report -notmatch '(?m)^Number of signers: 1\s*$' -or
+        -not $Report.Contains('v2 scheme (APK Signature Scheme v2): true')) {
+        throw 'Expected one release signer with an APK v2 signature'
+    }
+    foreach ($signer in $signers) {
+        if ($signer.Groups[1].Value -ne $expected) { throw 'APK certificate differs from build 18' }
+    }
+}
+
 # Keep the existing local APK name and prepare the three matching GitHub
 # assets from the very same verified build. Nothing is uploaded here.
 function Write-DianReleaseAssets {
@@ -42,7 +56,7 @@ $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\'
 if (-not $staging.StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid build staging directory' }
 New-Item -ItemType Directory -Path $staging | Out-Null
 & {
-    robocopy $source $staging /E /XD .git .gradle .idea .kotlin build /XF local.properties /NFL /NDL /NJH /NJS /NP | Out-Null
+    robocopy $source $staging /E /XD .git .gradle .idea .kotlin build dist __pycache__ /XF local.properties *.keystore *.jks *.p12 *.pfx *.pem *.key .env* /NFL /NDL /NJH /NJS /NP | Out-Null
     if ($LASTEXITCODE -ge 8) { throw 'Failed to stage Android project' }
     Push-Location $staging
     try {
@@ -60,8 +74,9 @@ New-Item -ItemType Directory -Path $staging | Out-Null
     $builtApk = Join-Path $apkDir $metadata.elements[0].outputFile
     $tools = Get-ChildItem -LiteralPath (Join-Path $env:ANDROID_HOME 'build-tools') -Directory | Sort-Object Name -Descending
     $signer = Join-Path $tools[0].FullName 'apksigner.bat'
-    & $signer verify --verbose $builtApk
+    $report = & $signer verify --verbose --print-certs $builtApk
     if ($LASTEXITCODE -ne 0) { throw 'APK signature verification failed' }
+    Test-DianReleaseCertificate -Report ($report -join "`n")
     Copy-Item -LiteralPath $builtApk -Destination $apk -Force
     Write-DianReleaseAssets -Apk $apk -Metadata $metadata
     $reports = Join-Path $source 'app/build/verification'

@@ -1,0 +1,8 @@
+// Used only for CI builds. The signing job runs on a separate machine without Gradle.
+allprojects { p ->
+    p.pluginManager.withPlugin("com.android.application") {
+        p.androidComponents.finalizeDsl { dsl ->
+            dsl.buildTypes.getByName("release").signingConfig = null
+        }
+    }
+}
