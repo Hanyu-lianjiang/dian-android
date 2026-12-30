@@ -1,0 +1,106 @@
+name: Android release
+run-name: Android · ${{ inputs.mode }} · ${{ github.ref_name }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'check 仅检查 | sign 仅签名 | publish 正式发布'
+        type: choice
+        required: true
+        default: check
+        options: [check, sign, publish]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'Hanyu-lianjiang/dian-android' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare SDK and JDK
+        run: bash scripts/setup_android.sh build
+      - name: Test release safeguards
+        run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
+      - name: Test, lint and assemble without signing secrets
+        run: |
+          ./gradlew --no-daemon --max-workers=2 -I scripts/unsigned.gradle \
+            :app:testReleaseUnitTest :app:lintRelease :app:compileReleaseAndroidTestKotlin :app:assembleRelease
+          python3 scripts/android_release.py check app/build/outputs/apk/release/app-release-unsigned.apk
+      - name: Transfer the APK to the signing job
+        if: inputs.mode == 'sign' || inputs.mode == 'publish'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-${{ github.sha }}
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  sign:
+    needs: build
+    if: inputs.mode == 'sign' || inputs.mode == 'publish'
+    environment: android-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare SDK and JDK
+        run: bash scripts/setup_android.sh
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-${{ github.sha }}
+          path: incoming
+      - name: Validate the unsigned APK
+        run: python3 scripts/android_release.py check incoming/app-release-unsigned.apk
+      - name: Sign with the production key
+        env:
+          DORM_RELEASE_KEYSTORE_BASE64: ${{ secrets.DORM_RELEASE_KEYSTORE_BASE64 }}
+          DORM_RELEASE_KEY_ALIAS: ${{ secrets.DORM_RELEASE_KEY_ALIAS }}
+          DORM_RELEASE_STORE_PASSWORD: ${{ secrets.DORM_RELEASE_STORE_PASSWORD }}
+          DORM_RELEASE_KEY_PASSWORD: ${{ secrets.DORM_RELEASE_KEY_PASSWORD }}
+        run: bash scripts/sign_release.sh incoming/app-release-unsigned.apk "$RUNNER_TEMP/signed.apk"
+      - name: Verify the certificate, payload and update manifest
+        run: |
+          python3 scripts/android_release.py prepare "$RUNNER_TEMP/signed.apk" \
+            incoming/app-release-unsigned.apk release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-${{ github.sha }}
+          path: release/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+  publish:
+    needs: sign
+    if: inputs.mode == 'publish'
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare SDK and JDK
+        run: bash scripts/setup_android.sh
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-${{ github.sha }}
+          path: release
+      - name: Verify uploads in a draft and publish as latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/publish_release.py release --sha "$GITHUB_SHA"
