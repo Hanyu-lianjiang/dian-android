@@ -35,7 +35,7 @@ public class DormWidgetProvider extends AppWidgetProvider {
     @Override
     public void onAppWidgetOptionsChanged(Context context, AppWidgetManager manager, int id, Bundle options) {
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_dorm_electric);
-        WidgetAppearance.fitLabels(views, context.getResources().getConfiguration().fontScale, options);
+        WidgetAppearance.fitLayout(context, views, options);
         manager.partiallyUpdateAppWidget(id, views);
     }
 
@@ -96,7 +96,7 @@ public class DormWidgetProvider extends AppWidgetProvider {
         boolean low = "ok".equals(data.status) && data.remaining != null && data.remaining < data.lowThreshold;
         String style = low ? WidgetAppearance.WARNING : statusStyle(data.status);
         views.setTextViewText(R.id.widget_location, data.location);
-        views.setTextViewText(R.id.widget_remaining, data.remaining == null ? "--" : String.format(Locale.US, "%.2f", data.remaining));
+        WidgetAppearance.setReading(context, views, data.remaining);
         views.setTextViewText(R.id.widget_status, low ? "电量偏低" : statusText(data.status));
         WidgetAppearance.apply(context, views, appWidgetId, style);
         views.setTextViewText(R.id.widget_updated, "数据 " + formatTime(data.fetchedAt)
@@ -108,7 +108,7 @@ public class DormWidgetProvider extends AppWidgetProvider {
     static void renderUnavailable(Context context, int appWidgetId, boolean loginRequired) {
         RemoteViews views = baseViews(context);
         views.setTextViewText(R.id.widget_location, loginRequired ? "请打开应用重新登录" : "请在设置中更换宿舍");
-        views.setTextViewText(R.id.widget_remaining, "--");
+        WidgetAppearance.setReading(context, views, null);
         views.setTextViewText(R.id.widget_status, loginRequired ? "未登录" : "宿舍不可用");
         WidgetAppearance.apply(context, views, appWidgetId, WidgetAppearance.ERROR);
         views.setTextViewText(R.id.widget_updated, loginRequired ? "登录后恢复同步" : "未找到已选宿舍");

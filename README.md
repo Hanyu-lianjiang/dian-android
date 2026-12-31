@@ -1,6 +1,6 @@
 # 電 Android 应用
 
-版本 `1.0.1`，版本代码 `19`（未发布）。Kotlin、Jetpack Compose、MVVM、Gradle、Android Jetpack；登录、总览、导入、详情、设置和小组件配置使用官方 Miuix `0.5.1` 组件。最低 Android 8（API 26），编译和目标 SDK 35。
+版本 `1.0.2`，版本代码 `20`。Kotlin、Jetpack Compose、MVVM、Gradle、Android Jetpack；登录、总览、导入、详情、设置和小组件配置使用官方 Miuix `0.5.1` 组件。最低 Android 8（API 26），编译和目标 SDK 35。
 
 ## 使用
 
@@ -10,7 +10,7 @@
 
 小组件只从本人已添加的宿舍中选择，点击在应用内打开详情。设置页保留一个更换宿舍入口；存在多个小组件时先选择目标组件。状态标签使用与卡片协调的柔和色底，正常跟随主题、低电量使用琥珀色、异常使用红色；配色变化即时更新已有小组件，并保留当前状态。“数据”表示学校最近一次采样时间，“同步”表示本机收到响应的时间。
 
-趋势图提供真实采样点与中国标准时间；“5分钟”档查看最近一小时的五分钟采样。单条历史也可显示，不要求至少两个采样。总览隐藏电表总用电量、历史采样数量，详情中保留。
+趋势图按中国标准时间显示采样点。通过图表上方的分段选择器切换时段，“5分钟”档查看最近一小时的五分钟采样。字号较大且一行放不下时，四个选项会分成两行。单条历史也可显示，不要求至少两个采样。总览隐藏电表总用电量、历史采样数量，详情中保留。
 
 “主题与外观”支持跟随系统、浅色、深色，Android 12 起可使用壁纸动态配色；另提供五组柔和配色及自选 HEX 颜色。可调整纯黑背景、悬浮底栏、液态玻璃、添加入口、紧凑卡片和趋势缩略图。设置即时保存到本机，小组件同步使用所选配色。应用图标采用插头与负形闪电组合标志，并提供系统主题图标资源。菜单页头显示对应图标与名称；关于页展示应用标志、名称、产品口号与版本。
 
@@ -18,7 +18,7 @@
 
 - 总览和详情在前台约每分钟读取一次。回到页面时，距离上次成功同步已超过 15 秒会立即补拉。学校仍在首次查询时，应用会在约 15 秒后再查。设置和添加页面不会轮询电量。
 - 总览可以下拉或点刷新，详情可以单独刷新当前时段。刷新不锁定导航，网络失败时保留旧读数和图表。失败后按 15 秒、30 秒、1 分钟逐步退避，最长间隔 5 分钟，网络恢复时提前重试。退出账号、登录失效或宿舍被移除时会清除对应显示。
-- 总览成功后直接更新所有已绑定的小组件。详情刷新只更新对应宿舍，多个小组件共用一次后台列表请求。点组件刷新图标会立即尝试同步，超时或网络中断时由系统联网任务补偿。
+- 总览成功后直接更新所有已绑定的小组件。详情刷新只更新对应宿舍，多个小组件共用一次后台列表请求。点组件右下角的刷新图标会立即尝试同步，超时或网络中断时由系统联网任务补偿。
 - 后台目标间隔为 5 分钟，另有约 15 分钟一次的系统周期任务兜底。开启“设置 → 桌面小组件 → 允许精确定时”有助于减少延迟。即使允许精确定时，Android 休眠、厂商省电策略和网络状况仍可能推迟刷新。被强行停止后需要重新打开应用。
 - 以上时间是客户端查询计划。学校采样或服务端数据源没有变化时，读数和“数据”时间会保持不变。
 
@@ -74,9 +74,9 @@ Windows 在本目录执行：
 ./build-release.ps1
 ```
 
-脚本在新的英文临时目录构建，执行 `assembleRelease`、`testReleaseUnitTest` 和 `lintRelease`，校验签名后复制正式 APK 至 `app/build/outputs/apk/release/dorm-electric-1.0.1.apk`，检查报告至 `app/build/verification/`。临时目录保留供检查构建诊断。不会生成用于安装的调试 APK。
+脚本在新的英文临时目录构建，执行 `assembleRelease`、`testReleaseUnitTest` 和 `lintRelease`，校验签名后复制正式 APK 至 `app/build/outputs/apk/release/dorm-electric-1.0.2.apk`，检查报告至 `app/build/verification/`。临时目录保留供检查构建诊断。不会生成用于安装的调试 APK。
 
-脚本也会用通过签名验证的同一份 APK 生成 `app/build/outputs/apk/release/publish/v1.0.1.19/`。目录名取自实际版本名和版本代码。发布时将目录中的 `dian-1.0.1.apk`、`update.json` 和 `SHA256SUMS.txt` 一起附到对应标签的 GitHub Release，保留原文件名。脚本只生成本地文件。
+脚本也会用通过签名验证的同一份 APK 生成 `app/build/outputs/apk/release/publish/v1.0.2.20/`。目录名取自实际版本名和版本代码。发布时将目录中的 `dian-1.0.2.apk`、`update.json` 和 `SHA256SUMS.txt` 一起附到对应标签的 GitHub Release，保留原文件名。脚本只生成本地文件。
 
 在英文路径也可直接运行：
 
@@ -93,7 +93,7 @@ Windows 在本目录执行：
 使用 `./build-release.ps1 -IncludeDeviceChecks` 额外生成独立的正式签名 instrumentation APK，位于 `app/build/verification/visual-verification.apk`；它不包含在交付应用中。仅在隔离模拟器上安装正式 APK 和该检查 APK，再运行：
 
 ```powershell
-python ./verify-device.py --adb <ADB路径> --serial <模拟器序列号> --output ./dist/1.0.1
+python ./verify-device.py --adb <ADB路径> --serial <模拟器序列号> --output ./dist/1.0.2
 ```
 
 该脚本使用本地虚拟数据检查界面，输出截图与 `device-verification.json`。不提供生产会话，不调用真实宿舍接口；不要在日常使用的手机上运行此检查。真实上游连接、厂商系统适配和桌面小组件的系统调度仍需独立验收。
@@ -101,7 +101,7 @@ python ./verify-device.py --adb <ADB路径> --serial <模拟器序列号> --outp
 品牌界面专项检查使用相同模拟器和检查 APK：
 
 ```powershell
-python ./verify-device.py --adb <ADB路径> --serial <模拟器序列号> --output ./dist/brand-1.0.1 --focus brand
+python ./verify-device.py --adb <ADB路径> --serial <模拟器序列号> --output ./dist/brand-1.0.2 --focus brand
 ```
 
 专项检查覆盖菜单页头、关于页、品牌图标、更新与群号复制，以及 320dp 窄屏大字体和横屏滚动；输出 `brand-verification.json`、界面截图和系统绘制的图标资源预览。

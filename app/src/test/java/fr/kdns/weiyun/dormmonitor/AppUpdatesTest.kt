@@ -67,6 +67,15 @@ class AppUpdatesTest {
         assertTrue(releaseIsNewer(AppRelease("1.0.2", "", null), "1.0.1", 15))
     }
 
+    @Test fun stableReleaseWithANewVersionNameUpgradesBothPreviousBuildsOnlyOnce() {
+        val release = AppRelease("v1.0.2.20", "", null, versionCode = 20)
+        assertTrue(releaseTagMatchesBuild(release.version, "1.0.2", 20))
+        assertFalse(releaseTagMatchesBuild(release.version, "1.0.1", 20))
+        assertTrue(releaseIsNewer(release, "1.0.1", 18))
+        assertTrue(releaseIsNewer(release, "1.0.1", 19))
+        assertFalse(releaseIsNewer(release, "1.0.2", 20))
+    }
+
     @Test fun onlyAcceptsReleaseMetadataFromThisRepository() {
         assertTrue(releaseMetadataUrlAllowed("https://github.com/$UPDATE_REPOSITORY/releases/download/v1.0.1/update.json"))
         assertFalse(releaseMetadataUrlAllowed("https://github.com/other/repo/releases/download/v1.0.1/update.json"))

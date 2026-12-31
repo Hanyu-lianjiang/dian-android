@@ -13,11 +13,12 @@
         android:src="@drawable/widget_tonal_background" />
 
     <LinearLayout
+        android:id="@+id/widget_content"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
         android:paddingHorizontal="14dp"
-        android:paddingVertical="9dp">
+        android:paddingVertical="10dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -27,8 +28,8 @@
 
             <ImageView
                 android:id="@+id/widget_icon"
-                android:layout_width="18dp"
-                android:layout_height="18dp"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
                 android:importantForAccessibility="no"
                 android:src="@drawable/ic_brand"
                 android:tint="@color/widget_accent" />
@@ -45,115 +46,96 @@
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
-            <TextView
-                android:id="@+id/widget_status_dot"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:importantForAccessibility="no"
-                android:text="@string/widget_dot"
-                android:textColor="@color/widget_yellow"
-                android:textSize="11sp" />
-
             <RelativeLayout
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="4dp">
+                android:layout_height="wrap_content">
+
                 <ImageView
                     android:id="@+id/widget_status_background"
                     android:layout_width="0dp"
                     android:layout_height="0dp"
-                    android:layout_alignStart="@+id/widget_status"
-                    android:layout_alignEnd="@id/widget_status"
-                    android:layout_alignTop="@id/widget_status"
-                    android:layout_alignBottom="@id/widget_status"
+                    android:layout_alignStart="@+id/widget_badge"
+                    android:layout_alignEnd="@id/widget_badge"
+                    android:layout_alignTop="@id/widget_badge"
+                    android:layout_alignBottom="@id/widget_badge"
                     android:importantForAccessibility="no"
+                    android:scaleType="fitXY"
                     android:src="@drawable/status_pill_background"
                     android:tint="#DAE6E9" />
-                <TextView
-                    android:id="@+id/widget_status"
+
+                <LinearLayout
+                    android:id="@id/widget_badge"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:maxLines="1"
-                    android:paddingHorizontal="7dp"
-                    android:paddingVertical="2dp"
-                    android:text="@string/widget_pending"
-                    android:textColor="#3D6976"
-                    android:textSize="11sp" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="8dp"
+                    android:paddingVertical="2dp">
+
+                    <ImageView
+                        android:id="@+id/widget_status_dot"
+                        android:layout_width="5dp"
+                        android:layout_height="5dp"
+                        android:layout_marginEnd="4dp"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/status_pill_background"
+                        android:tint="@color/widget_yellow" />
+
+                    <TextView
+                        android:id="@+id/widget_status"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:maxLines="1"
+                        android:text="@string/widget_pending"
+                        android:textColor="#3D6976"
+                        android:textSize="11sp" />
+                </LinearLayout>
             </RelativeLayout>
         </LinearLayout>
-
-        <TextView
-            android:id="@+id/widget_location"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="3dp"
-            android:ellipsize="end"
-            android:includeFontPadding="false"
-            android:maxLines="1"
-            android:text="@string/widget_waiting"
-            android:textColor="@color/widget_muted"
-            android:textSize="12sp" />
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
             android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:orientation="vertical">
 
-            <FrameLayout
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1">
+            <TextView
+                android:id="@+id/widget_location"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="@string/widget_waiting"
+                android:textColor="@color/widget_muted"
+                android:textSize="11sp" />
 
-                <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="match_parent"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:id="@+id/widget_remaining"
-                        android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
-                        android:layout_weight="1"
-                        android:autoSizeMaxTextSize="40sp"
-                        android:autoSizeMinTextSize="12dp"
-                        android:autoSizeStepGranularity="1sp"
-                        android:autoSizeTextType="uniform"
-                        android:gravity="center_vertical"
-                        android:includeFontPadding="false"
-                        android:maxLines="1"
-                        android:text="@string/widget_empty"
-                        android:textColor="@color/widget_accent"
-                        android:textSize="34sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/widget_unit"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="4dp"
-                        android:text="@string/widget_unit"
-                        android:textColor="@color/widget_muted"
-                        android:textSize="13sp" />
-                </LinearLayout>
-            </FrameLayout>
-
-            <ImageView
-                android:id="@+id/widget_refresh"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:contentDescription="@string/widget_refresh"
-                android:padding="11dp"
-                android:src="@drawable/ic_widget_refresh"
-                android:tint="@color/widget_accent" />
+            <!-- A fixed available width lets Android grow the number again after
+                 the launcher reuses a view that previously held a longer value. -->
+            <TextView
+                android:id="@+id/widget_remaining"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="34dp"
+                android:autoSizeMaxTextSize="36sp"
+                android:autoSizeMinTextSize="12dp"
+                android:autoSizeStepGranularity="1dp"
+                android:autoSizeTextType="uniform"
+                android:gravity="center_vertical"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:minHeight="44sp"
+                android:text="@string/widget_empty"
+                android:textColor="@color/widget_accent"
+                android:textSize="36sp" />
         </LinearLayout>
 
         <TextView
             android:id="@+id/widget_updated"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginEnd="34dp"
             android:ellipsize="end"
             android:includeFontPadding="false"
             android:maxLines="1"
@@ -161,4 +143,18 @@
             android:textColor="@color/widget_muted"
             android:textSize="11sp" />
     </LinearLayout>
+
+    <!-- The glyph sits with the timestamp. Its full touch target is independent
+         of the reading's height, including on the smallest launcher grid. -->
+    <ImageView
+        android:id="@+id/widget_refresh"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_gravity="bottom|end"
+        android:contentDescription="@string/widget_refresh"
+        android:paddingHorizontal="14dp"
+        android:paddingTop="20dp"
+        android:paddingBottom="8dp"
+        android:src="@drawable/ic_widget_refresh"
+        android:tint="@color/widget_accent" />
 </FrameLayout>

@@ -1,12 +1,15 @@
 package fr.kdns.weiyun.dormmonitor
 
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
@@ -19,8 +22,13 @@ import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
@@ -151,21 +159,79 @@ import java.time.format.DateTimeFormatter
                 Metric(Icons.Outlined.Speed, "电表总用电量", "${decimal(d.optDouble("meterTotal", Double.NaN))} 度", Modifier.weight(1f))
                 Metric(Icons.Outlined.History, "历史采样", "${if (d.has("sampleCount")) d.optLong("sampleCount").toString() else "--"} 条", Modifier.weight(1f))
             }
-            val synced = if (vm.detailSyncedAt == 0L) "" else " · 同步 ${syncTime(vm.detailSyncedAt)}"
-            Text("数据 ${formatTime(d.optString("fetchedAt"))}$synced",
+            val synced = if (vm.detailSyncedAt == 0L) "--:--" else syncTime(vm.detailSyncedAt)
+            Text("数据 ${formatTime(d.optString("fetchedAt"))} · 同步 $synced",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.AutoMirrored.Outlined.ShowChart, null, tint = MaterialTheme.colorScheme.primary); Text("电量趋势", Modifier.padding(start = 10.dp), style = MaterialTheme.typography.titleLarge) }
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TrendRange.entries.forEach { range -> AppButton(range.label, { vm.detail(d, range) }, primary = vm.detailRange == range) }
-        }
-        AppCard {
-            Text(vm.detailRange.caption, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (vm.detailPoints.isEmpty() && vm.detailRefreshing) Text("正在读取该时段历史…")
-            else key(d.optString("id"), vm.detailRange) { TrendChart(vm.detailPoints) }
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.AutoMirrored.Outlined.ShowChart, null, tint = MaterialTheme.colorScheme.primary)
+                Text("电量趋势", Modifier.padding(start = 10.dp), style = MaterialTheme.typography.titleLarge)
+            }
+            TrendRangeSelector(vm.detailRange) { range -> vm.detail(d, range) }
+            key(d.optString("id")) {
+                TrendHistory(vm.detailRange, vm.detailPoints, vm.detailRefreshing)
+            }
         }
         AppButton("移除宿舍", remove, Modifier.fillMaxWidth(), enabled = !vm.busy, icon = Icons.Outlined.RemoveCircleOutline)
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable private fun TrendHistory(range: TrendRange, points: List<TrendPoint>, refreshing: Boolean) {
+    val density = LocalDensity.current
+    var chartHeight by remember(density) { mutableIntStateOf(0) }
+    AppCard {
+        Text(range.caption, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (points.isEmpty() && refreshing) {
+            // Keep the scroll position at the bottom while a new range is loading.
+            val height = with(density) { chartHeight.toDp() }
+            Box(Modifier.fillMaxWidth().heightIn(min = height), contentAlignment = Alignment.Center) {
+                Text("正在加载趋势…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
+            Box(Modifier.onSizeChanged { chartHeight = it.height }) {
+                key(range) { TrendChart(points) }
+            }
+        }
+    }
+}
+
+@Composable internal fun TrendRangeSelector(selected: TrendRange, onSelect: (TrendRange) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val style = MaterialTheme.typography.labelLarge
+    val measurer = rememberTextMeasurer()
+    val labelWidth = remember(measurer, style) {
+        val bold = style.copy(fontWeight = FontWeight.SemiBold)
+        TrendRange.entries.maxOf { measurer.measure(it.label, style = bold).size.width }
+    }
+    val minWidth = with(LocalDensity.current) { maxOf(48.dp.roundToPx(), labelWidth + 12.dp.roundToPx()) }
+    BoxWithConstraints(Modifier.fillMaxWidth().background(colors.surfaceContainer, RoundedCornerShape(18.dp))) {
+        // Use two equal rows when larger system text cannot fit across the screen.
+        val columns = if (constraints.maxWidth / 4 >= minWidth) 4 else 2
+        Column(Modifier.selectableGroup()) {
+            TrendRange.entries.chunked(columns).forEach { ranges ->
+                Row(Modifier.fillMaxWidth()) {
+                    ranges.forEach { range ->
+                        val active = selected == range
+                        Box(
+                            Modifier.weight(1f)
+                                .clip(RoundedCornerShape(16.dp))
+                                .selectable(selected = active, role = Role.Tab, onClick = { onSelect(range) })
+                                .padding(4.dp)
+                                .background(if (active) colors.primary else Color.Transparent, RoundedCornerShape(14.dp))
+                                .heightIn(min = 40.dp)
+                                .padding(horizontal = 2.dp, vertical = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(range.label, style = style, maxLines = 1,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (active) colors.onPrimary else colors.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

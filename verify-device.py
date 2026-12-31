@@ -21,6 +21,7 @@ shots = out / 'screenshots'
 shots.mkdir(parents=True, exist_ok=True)
 base = [args.adb, '-s', args.serial]
 package = 'fr.kdns.weiyun.dormmonitor'
+version_label = '版本 1.0.2'
 results = []
 processes = []
 
@@ -126,7 +127,7 @@ try:
         (out / 'widget-instrumentation.log').write_text(result, encoding='utf-8')
         adb('pull', '/sdcard/Android/data/' + package + '/files/widget-verification', str(out / 'widget-verification'))
         fixture('about', mode='light', palette='mist', assets='true', update='current')
-        check('关于電'); check('别等断电，才想起充电费。'); check('版本 1.0.1'); snapshot('about-new-logo')
+        check('关于電'); check('别等断电，才想起充电费。'); check(version_label); snapshot('about-new-logo')
         adb('pull', '/sdcard/Android/data/' + package + '/files/brand-verification', str(out / 'assets'))
         fixture('login', mode='light', palette='mist'); check('電'); snapshot('login-new-logo')
         print(result, flush=True)
@@ -174,8 +175,8 @@ try:
         fixture('appearance', mode='light', palette='mist'); header('主题与外观'); check('電'); snapshot('brand-preview')
         results.append('Shared vector renders in login, appearance preview, native widget, adaptive launcher and monochrome launcher')
         fixture('about', mode='light', palette='mist', feedback='123456789', update='current')
-        header('关于電'); check('電'); check('别等断电，才想起充电费。'); check('版本 1.0.1')
-        assert sum(n.get('text') == '版本 1.0.1' for n in tree().iter('node')) == 1
+        header('关于電'); check('電'); check('别等断电，才想起充电费。'); check(version_label)
+        assert sum(n.get('text') == version_label for n in tree().iter('node')) == 1
         click('检查更新'); check('已是最新版本'); snapshot('about-light')
         click('复制群号')
         fixture('login'); click('用户名'); adb('shell', 'input', 'keyevent', '279'); check('123456789')
@@ -250,16 +251,22 @@ try:
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             if not any(n.get('text') == '正在检查…' for n in tree().iter('node')): break
-        check('暂未找到可用版本'); snapshot('update-live')
-        results.append('Read-only live GitHub request handles anonymous 404 without claiming the installed version is latest')
+        check('已是最新版本'); snapshot('update-live')
+        results.append('The current build checks the public GitHub release without offering itself again')
         (out / 'device-verification.json').write_text(json.dumps({'status': 'passed', 'checks': results, 'data': 'isolated fixtures; live GitHub GET only; no production account or data mutations'}, ensure_ascii=False, indent=2), encoding='utf-8')
         print(json.dumps(results, ensure_ascii=True, indent=2))
         raise SystemExit(0)
     fixture('home')
     check('我的宿舍'); check('电表总用电量', False); check('历史采样', False)
     snapshot('home')
-    click('L2-505'); check('电表总用电量'); check('历史采样'); check('正在读取该时段历史…', False)
-    snapshot('detail'); back()
+    click('L2-505'); check('电表总用电量'); check('历史采样'); check('正在加载趋势…', False)
+    snapshot('detail')
+    assert checked('1天')
+    for label in ('7天', '30天', '5分钟', '1天'):
+        click(label)
+        assert checked(label), label
+    results.append('All four trend ranges can be selected without scrolling horizontally')
+    back()
     for _ in range(2):
         adb('shell', 'input', 'swipe', '540', '1800', '540', '650', '300')
     click('9A-503'); check('历史采样'); back(); check('9A-503')
